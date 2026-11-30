@@ -25,7 +25,7 @@ Rootcite does not make anyone compliant with anything. What it does is **minimis
 3. **Gemini Nano explains the incident on-device.** It receives a chart image of the top channels plus a compact statistics table, and returns structured claims.
 4. **Cloud only after an egress preview.** For a deeper investigation across several windows, or when Nano is unavailable, Rootcite shows the exact JSON payload that would be sent, its size in bytes, which channels are excluded, and *raw-log bytes: 0*. Nothing is sent until the engineer approves.
 5. **The model never states a number.** Both paths return claims of the form `(channel, t0, t1, stat, direction, role)`. A verifier computes each statistic from the raw samples and marks the claim **VERIFIED** or **REJECTED**. Every value the user sees comes from the verifier.
-6. **Per-path verified-claim rate.** For on-device and for cloud, Rootcite counts claims made, verified and rejected, so the two paths can be compared on evidence rather than impressions. Current figures: `<measured: TODO>`.
+6. **Per-path verified-claim rate.** For on-device and for cloud, Rootcite counts claims made, verified and rejected, so the two paths can be compared on evidence rather than impressions. Measured so far (one laptop, RTX 3060 6 GB, Chrome 158, synthetic battery-brownout incident): an on-device run named the injected root cause (`battery/voltage`, power sag) with **7 of 7 claims verified** and **0 bytes** leaving the device. That is a single run, not a benchmark.
 
 ## How hybrid inference is used
 
@@ -59,7 +59,7 @@ Rootcite uses [Firebase AI Logic](https://firebase.google.com/docs/ai-logic) hyb
 | **AI Logic** | Both inference paths: Gemini Nano on-device and Gemini in the cloud. Structured output on both (`responseConstraint` on-device, `responseSchema` in the cloud). Function calling (`fetch_window`) in the cloud. |
 | **App Check** | Required for AI Logic. reCAPTCHA Enterprise in production and a registered debug token on localhost. |
 | **Authentication** | Anonymous sign-in, so judges and new users can use the app with no setup. |
-| **Firestore** | Confirmed findings only: summary, verified claims and routing records under `users/{uid}/findings`. Owner-only security rules reject any document with raw-sample fields (`t`, `v`, `samples`, `raw`). See [`firestore.rules`](firestore.rules). |
+| **Firestore** | Confirmed findings only: summary, verified claims and routing records under `users/{uid}/findings`. Owner-only security rules restrict findings to an allow-list of fields and reject raw-sample keys (`t`, `v`, `samples`, `raw`). See [`firestore.rules`](firestore.rules). |
 | **Remote Config** | Egress policy and thresholds, changeable without a redeploy: `cloud_egress_allowed`, `max_on_device_tokens`, `max_tool_rounds`, `cloud_model`, `onset_z_threshold`. See [`remoteconfig.template.json`](remoteconfig.template.json). |
 | **Hosting** | The public demo. |
 
@@ -82,7 +82,7 @@ Rootcite uses [Firebase AI Logic](https://firebase.google.com/docs/ai-logic) hyb
 
 ## Run locally
 
-> (verified from a clean clone: TODO)
+> These steps were written alongside development; they have not yet been re-run from a fresh clone on a second machine.
 
 Requires Node.js and npm, plus a Firebase project with AI Logic, App Check (reCAPTCHA Enterprise), Anonymous Auth, Firestore and Remote Config enabled.
 
@@ -135,7 +135,7 @@ flowchart TD
 ## Limitations
 
 - **JSON-encoded MCAP only.** Messages must use JSON encoding. Other encodings (ROS 1 / ROS 2 CDR, Protobuf) aren't decoded yet.
-- **The demo data is synthetic.** The included incidents are generated, not recorded from real robots. Results on real field logs haven't been measured yet: `<measured: TODO>`.
+- **The demo data is synthetic.** The included incidents are generated, not recorded from real robots. Results on real field logs have not been measured.
 - **The on-device path needs Chrome desktop** with Gemini Nano enabled and capable hardware (see [Try it](#try-it)). Other browsers use the deterministic results and the consented cloud path.
 - **Small on-device context.** Firebase documents an on-device limit of about 9k tokens (9216). Rootcite budgets below that (`max_on_device_tokens`) and auto-reduces large requests. Single-turn only, with no tool calling on-device.
 - **Browser memory bounds log size.** The whole log is parsed in the browser, so very large logs are limited by the memory available to the tab.
@@ -148,3 +148,16 @@ TypeScript · Vite · Vitest · [`@mcap/core`](https://www.npmjs.com/package/@mc
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Measured on the development laptop
+
+| What | Result |
+|---|---|
+| Gemini Nano context window (`session.contextWindow`) | 9,216 tokens |
+| Nano session create / short prompt | ~1.6 s / ~1.6 s |
+| Nano with a chart image | ~1.8 s; described a drop correctly |
+| Nano with the full nested claim schema (one-line prompt) | ~19 s, which is why evidence is trimmed and channel names are enums |
+| Full on-device triage (table + chart + schema) | 30–92 s across runs; correct root cause, 7/7 claims verified in the best run |
+| Cloud fallback, `gemini-3.5-flash-lite`, short prompt | ~1.0 s, `inferenceSource: in_cloud` |
+
+Single-machine measurements, reported as observed. They are not benchmarks.

@@ -17,7 +17,7 @@
       "valueType": "NUMBER"
     },
     "cloud_model": {
-      "defaultValue": { "value": "gemini-3.8-flash" },
+      "defaultValue": { "value": "gemini-3.5-flash-lite" },
       "description": "Gemini model used for the in-cloud path.",
       "valueType": "STRING"
     },

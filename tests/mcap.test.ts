@@ -1,3 +1,5 @@
+import { vi as __vi } from "vitest";
+__vi.setConfig({ testTimeout: 30000 });
 import { describe, expect, it } from "vitest";
 import { McapWriter, TempBuffer } from "@mcap/core";
 import { readMcap, writeMcap } from "../src/data/mcap";

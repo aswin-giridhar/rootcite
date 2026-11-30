@@ -12,10 +12,16 @@ import { chooseMode, initOnDevice, type RoutingDecision } from "./ai/hybrid";
 import { buildEgress, type EgressPreview } from "./ai/egress";
 import { orderChannels, triageWindow } from "./ai/evidence";
 import { prepareTriage, runInvestigation, runTriage, type RunOutcome, type WindowRequest } from "./ai/run";
-import { saveFinding } from "./store/findings";
+import { listFindings, saveFinding } from "./store/findings";
 import { buildEvidencePack, type EvidenceFinding } from "./ui/report";
 import { drawTimeline } from "./ui/timeline";
 import { clear, fmtBytes, fmtNum, h } from "./ui/dom";
+
+// Injected faults of the synthetic samples: lets the app show "correct", not just "verified".
+const GROUND_TRUTH: Record<string, { root: string; fault: string }> = {
+  "sample:battery_brownout": { root: "battery/voltage", fault: "power_sag" },
+  "sample:wheel_stall": { root: "motor/fl/current", fault: "mechanical_stall" },
+};
 
 // ---------- state ----------
 let cfg: RoutingConfig = DEFAULT_ROUTING;
@@ -32,6 +38,7 @@ const app = document.querySelector<HTMLDivElement>("#app")!;
 const bannerText = h("span", { class: "banner-text" }, "Checking for on-device AI…");
 const bannerBtn = h("button", { class: "btn small", hidden: true }, "Download Gemini Nano");
 const forceToggle = h("input", { type: "checkbox", id: "force" });
+const policyChip = h("span", { class: "policy muted tiny", title: "Set centrally in Firebase Remote Config" }, "");
 const sourceLabel = h("p", { class: "muted" }, "No log loaded.");
 const onsetList = h("ol", { class: "onsets" });
 const canvas = h("canvas", { class: "timeline", "aria-label": "Telemetry timeline with anomaly onsets" });
@@ -40,7 +47,29 @@ const investigateBtn = h("button", { class: "btn", disabled: true }, "Investigat
 const exportBtn = h("button", { class: "btn ghost", disabled: true }, "Export evidence pack");
 const winLabel = h("span", { class: "muted" }, "");
 const answerBox = h("div", { class: "answers", "aria-live": "polite" });
+const emptyState = h("div", { class: "empty" },
+  h("img", { class: "empty-art", src: "/brand/hero.webp", alt: "A delivery robot stopped in a corridor beside an orange flight-recorder box", width: "1440", height: "800", loading: "lazy" }),
+  h("p", { class: "empty-lead" }, "Ask why the robot stopped."),
+  h("p", {}, "Explain this window sends the highlighted seconds to Gemini Nano on this device. The model points at channels and times; Rootcite computes every value from the raw log and marks each claim verified or rejected."),
+  h("p", { class: "muted tiny" }, "If on-device AI isn't available, you'll see exactly what would be sent to the cloud before anything leaves."));
+answerBox.append(emptyState);
 const pathStrip = h("div", { class: "pathstrip" });
+const savedList = h("ul", { class: "saved" }, h("li", { class: "muted tiny" }, "Nothing saved yet."));
+async function refreshSaved() {
+  try {
+    const items = await listFindings(8);
+    clear(savedList);
+    if (!items.length) { savedList.append(h("li", { class: "muted tiny" }, "Nothing saved yet.")); return; }
+    for (const f of items)
+      savedList.append(h("li", {},
+        h("span", { class: `verdict ${f.verdict}` }, f.verdict),
+        h("span", { class: "mono" }, f.rootChannel),
+        h("span", { class: "muted tiny" }, ` ${f.faultClass.replace("_", " ")}, ${f.record.inferenceSource === "on_device" ? "on device" : "in cloud"}, ${f.claims.filter((c) => c.status === "VERIFIED").length}/${f.claims.length} verified`)));
+  } catch (e) {
+    clear(savedList);
+    savedList.append(h("li", { class: "warn" }, `Could not load saved findings: ${(e as Error).message}`));
+  }
+}
 const dialog = h("dialog", { class: "egress" });
 const fileInput = h("input", { type: "file", accept: ".mcap", hidden: true });
 
@@ -48,7 +77,9 @@ app.append(
   h("header", { class: "top" },
     h("div", { class: "brand" }, h("strong", {}, "Rootcite"), h("span", { class: "muted" }, "Root cause, with citations. The raw log never leaves this browser.")),
     h("div", { class: "banner", id: "banner" }, bannerText, bannerBtn),
-    h("label", { class: "force", for: "force" }, forceToggle, " Force cloud (demo)"),
+    h("div", { class: "rightbar" },
+      h("label", { class: "force", for: "force" }, forceToggle, " Simulate no on-device AI (demo)"),
+      policyChip),
   ),
   h("main", { class: "grid" },
     h("aside", { class: "panel" },
@@ -69,7 +100,10 @@ app.append(
       canvas,
       h("div", { class: "row actions" }, explainBtn, investigateBtn, exportBtn),
     ),
-    h("section", { class: "panel" }, h("h2", {}, "Findings"), answerBox),
+    h("section", { class: "panel" }, h("h2", {}, "Findings"), answerBox,
+      h("h2", { class: "saved-h" }, "Saved findings"),
+      h("p", { class: "muted tiny" }, "Stored in your Firebase account: summaries, verified values and routing only."),
+      savedList),
   ),
   h("footer", { class: "foot" }, pathStrip),
   dialog,
@@ -203,10 +237,14 @@ async function explain() {
     if (d.action === "blocked") return card.fail(d.reason + ". The deterministic onsets above still apply.");
     let egressBytes = 0;
     if (d.action === "needs_consent") {
-      const preview = buildEgress(r, onsets, { bucketS: 0.5, channels: orderChannels(r, onsets, input.maxChannels), window: w });
-      // The cloud gets the stats table (derived), never the raw samples or the chart image.
+      // The cloud gets exactly the stats table (derived), never raw samples or the chart image.
+      // Every number in the dialog describes that table.
+      const sentChannels = orderChannels(r, onsets, input.maxChannels);
       const payloadBytes = new TextEncoder().encode(prepared.text).length;
-      const ok = await askConsent("Send derived summaries to the cloud?", { ...preview, json: prepared.text, bytes: payloadBytes },
+      const preview = buildEgress(r, onsets, { bucketS: 1, channels: sentChannels, window: w });
+      const ok = await askConsent("Send derived summaries to the cloud?", {
+        ...preview, json: prepared.text, bytes: payloadBytes, sampleCountSent: sentChannels.length * 4,
+      },
         `${d.reason}. To get an AI explanation, Rootcite would send this window's summary table to cloud Gemini.`);
       if (!ok) return card.fail("Declined. Nothing left this device; the onset ranking above is still valid.");
       prepared = { ...prepared, image: undefined };
@@ -253,12 +291,18 @@ async function investigate() {
 
 // ---------- answer cards ----------
 function pendingCard(msg: string) {
-  const el = h("article", { class: "card pending" }, h("p", {}, msg));
+  const text = h("p", {}, msg);
+  const clock = h("p", { class: "muted tiny elapsed" }, "");
+  const el = h("article", { class: "card pending" }, text, clock);
+  emptyState.remove();
   answerBox.prepend(el);
+  const t0 = performance.now();
+  const timer = setInterval(() => (clock.textContent = `${Math.round((performance.now() - t0) / 1000)} s elapsed`), 1000);
+  const stop = () => clearInterval(timer);
   return {
-    update: (m: string) => { clear(el); el.append(h("p", {}, m)); },
-    fail: (m: string) => { el.className = "card fail"; clear(el); el.append(h("p", {}, m)); },
-    done: (out: RunOutcome, kind: string) => renderOutcome(el, out, kind),
+    update: (m: string) => { text.textContent = m; },
+    fail: (m: string) => { stop(); el.className = "card fail"; clear(el); el.append(h("p", {}, m)); },
+    done: (out: RunOutcome, kind: string) => { stop(); renderOutcome(el, out, kind); },
   };
 }
 
@@ -283,19 +327,30 @@ function renderOutcome(el: HTMLElement, out: RunOutcome, kind: string) {
     h("p", { class: "summary" }, a.summary),
     h("p", { class: "muted tiny" }, `Root cause: `, h("span", { class: "mono" }, a.root_cause_channel), `, ${a.fault_class.replace("_", " ")}`),
   );
+  const truth = rec ? GROUND_TRUTH[rec.source] : undefined;
+  if (truth) {
+    const rootOk = a.root_cause_channel === truth.root, faultOk = a.fault_class === truth.fault;
+    el.append(h("p", { class: `truth ${rootOk && faultOk ? "ok" : "bad"}` },
+      rootOk && faultOk ? "Matches the injected fault" : "Does not match the injected fault",
+      h("span", { class: "muted tiny" }, ` (synthetic ground truth: ${truth.root}, ${truth.fault.replace("_", " ")})`)));
+  }
   const warn: string[] = [];
   if (!v.addressedEarliest) warn.push("did not address the earliest onset");
   if (!v.rootChannelExists) warn.push("root-cause channel does not exist in this log");
   if (v.summaryHasNumbers) warn.push("summary contains numbers the verifier did not compute; ignore them");
   if (warn.length) el.append(h("p", { class: "warn" }, "Check: model " + warn.join("; ") + "."));
   const list = h("ul", { class: "claims" });
-  for (const c of v.claims)
+  const seen = new Set<string>();
+  const unitOf = (name: string) => rec?.channels.find((x) => x.name === name)?.unit ?? "";
+  for (const c of v.claims.filter((x) => { const k = `${x.channel}|${x.t0}|${x.t1}|${x.stat}`; if (seen.has(k)) return false; seen.add(k); return true; }))
     list.append(
       h("li", { class: c.status === "VERIFIED" ? "ok" : "bad" },
         h("span", { class: "status" }, c.status === "VERIFIED" ? "✓ verified" : "✗ rejected"),
         h("span", { class: "mono" }, c.channel), ` ${c.stat} ${c.direction} ${c.t0}–${c.t1} s`,
         c.status === "VERIFIED"
-          ? h("span", { class: "val" }, `: ${fmtNum(c.value, c.unit)} (baseline ${fmtNum(c.baseline, c.unit)})`)
+          ? h("span", { class: "val" }, c.stat === "onset"
+              ? `: starts at ${fmtNum(c.value, "s")} (baseline level ${fmtNum(c.baseline, unitOf(c.channel))})`
+              : `: ${fmtNum(c.value, c.unit)} (baseline ${fmtNum(c.baseline, unitOf(c.channel))})`)
           : h("span", { class: "why" }, ` — ${c.reason}`),
         c.note ? h("span", { class: "muted tiny" }, ` (${c.note})`) : null,
         h("span", { class: "role" }, c.role.replace("_", " "))));
@@ -308,10 +363,16 @@ function renderOutcome(el: HTMLElement, out: RunOutcome, kind: string) {
   findings.push(finding);
   exportBtn.disabled = false;
   const verdict = (vd: "confirmed" | "rejected") => async () => {
+    const doc = { summary: a.summary, faultClass: a.fault_class, rootChannel: a.root_cause_channel, claims: v.claims, record: rr, verdict: vd, source: rec?.source ?? "" };
+    const bytes = new TextEncoder().encode(JSON.stringify(doc)).length;
+    const ok = await askConsent(`Save this finding as ${vd}?`, null,
+      `This stores ${fmtBytes(bytes)} in your Firebase account: the summary, verified claim values, channel names and the routing record. No raw samples are stored.`);
+    if (!ok) return;
     finding.verdict = vd;
     try {
       await saveFinding({ summary: a.summary, faultClass: a.fault_class, rootChannel: a.root_cause_channel, claims: v.claims, record: rr, verdict: vd, source: rec?.source ?? "" });
       actions.replaceChildren(h("span", { class: "muted tiny" }, `Saved as ${vd} to your findings (verified claims and routing only, no raw data).`));
+      void refreshSaved();
     } catch (e) {
       actions.replaceChildren(h("span", { class: "warn" }, `Could not save: ${(e as Error).message}`));
     }
@@ -363,6 +424,7 @@ exportBtn.addEventListener("click", () => {
   } catch (e) {
     console.warn("[config] using defaults:", e);
   }
-  ensureUser().catch((e) => console.warn("[auth] anonymous sign-in failed:", e));
+  policyChip.textContent = `Org policy (Remote Config): cloud ${cfg.cloudEgressAllowed ? "allowed with consent" : "disabled"}, on-device budget ${cfg.maxOnDeviceTokens} tokens`;
+  ensureUser().then(() => refreshSaved()).catch((e) => console.warn("[auth] anonymous sign-in failed:", e));
   await loadSample("battery_brownout");
 })();

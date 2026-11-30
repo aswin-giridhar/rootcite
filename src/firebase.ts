@@ -48,7 +48,7 @@ remoteConfig.defaultConfig = {
   max_on_device_tokens: 6000,
   // Per-deployment kill switch: when false, nothing may leave the device.
   cloud_egress_allowed: true,
-  cloud_model: "gemini-3.8-flash",
+  cloud_model: "gemini-3.5-flash-lite",
   max_tool_rounds: 4,
   // Measured: nominal noise peaks at z≈4.2, real faults score 40–65; stable for 6–12 (tests/core.test.ts).
   onset_z_threshold: 8,
@@ -65,7 +65,7 @@ export interface RoutingConfig {
 export const DEFAULT_ROUTING: RoutingConfig = {
   maxOnDeviceTokens: 6000,
   cloudEgressAllowed: true,
-  cloudModel: "gemini-3.8-flash",
+  cloudModel: "gemini-3.5-flash-lite",
   maxToolRounds: 4,
   onsetZThreshold: 8,
 };

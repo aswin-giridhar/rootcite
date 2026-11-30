@@ -95,7 +95,7 @@ p { margin: 0 0 8px; }
 .answers { display: grid; gap: 14px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 14px 16px; }
 .card.pending { color: var(--muted); }
-.card.pending p::after { content: ""; display: inline-block; width: 1em; animation: dots 1.2s steps(4) infinite; }
+.card.pending p:first-child::after { content: ""; display: inline-block; width: 1em; animation: dots 1.2s steps(4) infinite; }
 @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 .card.fail { border-color: var(--bad); }
 .summary { font-size: 16px; line-height: 1.45; margin: 10px 0 6px; }
@@ -149,3 +149,20 @@ dialog.egress::backdrop { background: rgba(18, 25, 31, 0.45); }
 @media (prefers-reduced-motion: reduce) {
   .card.pending p::after { animation: none; content: "…"; }
 }
+
+/* ---------- empty findings ---------- */
+.empty { border: 1px dashed var(--line); border-radius: var(--radius-m); padding: 18px; max-width: 46ch; }
+.empty-lead { font: 600 1.35rem/1.2 var(--font-cond); margin-bottom: 10px; padding-left: 10px; border-left: 4px solid var(--recorder); }
+.elapsed { font-variant-numeric: tabular-nums; margin: 0; }
+.rightbar { display: grid; justify-items: end; gap: 2px; }
+.policy { max-width: 36ch; text-align: right; }
+.truth { font-weight: 600; font-size: 14px; margin: 2px 0 6px; }
+.truth.ok { color: var(--device); }
+.truth.bad { color: var(--bad); }
+.empty-art { width: 100%; height: auto; border-radius: var(--radius-s); margin-bottom: 14px; display: block; }
+.saved-h { margin-top: 26px; }
+.saved { list-style: none; padding: 0; margin: 6px 0 0; font-size: 13.5px; }
+.saved li { padding: 6px 0; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.verdict { font-weight: 600; font-size: 12px; }
+.verdict.confirmed { color: var(--device); }
+.verdict.rejected { color: var(--bad); }

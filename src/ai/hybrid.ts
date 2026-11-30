@@ -40,7 +40,7 @@ export function chooseMode(i: RouteInput, cfg: RoutingConfig): RoutingDecision {
       : { action: "blocked", reason: `${reason}, but cloud egress is disabled by your organisation's policy` };
 
   if (i.kind === "investigate") return cloud("multi-window investigation needs the cloud model and its tools");
-  if (i.forceCloud) return cloud("cloud forced by the demo switch");
+  if (i.forceCloud) return cloud("on-device AI is switched off by the demo toggle");
 
   if (i.nano === "downloadable" || i.nano === "downloading")
     return { action: "needs_download", mode: InferenceMode.ONLY_ON_DEVICE, reason: "Gemini Nano must finish downloading first; nothing is sent to the cloud meanwhile" };

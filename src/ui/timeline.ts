@@ -48,7 +48,8 @@ export function drawTimeline(
     for (let k = 0; k < env.t0.length; k++) g.lineTo(x(env.t0[k]), y(env.max[k]));
     for (let k = env.t0.length - 1; k >= 0; k--) g.lineTo(x(env.t0[k]), y(env.min[k]));
     g.fill(); g.globalAlpha = 1;
-    g.strokeStyle = accent; g.lineWidth = 1.3; g.beginPath();
+    const isEarliest = onsets[0]?.channel === name;
+    g.strokeStyle = isEarliest ? alert : accent; g.lineWidth = isEarliest ? 2 : 1.3; g.beginPath();
     for (let k = 0; k < env.t0.length; k++) (k ? g.lineTo : g.moveTo).call(g, x(env.t0[k]), y(env.mean[k]));
     g.stroke();
     const o = onsets.find((q) => q.channel === name);
@@ -56,7 +57,7 @@ export function drawTimeline(
       g.strokeStyle = alert; g.lineWidth = 1.5;
       g.beginPath(); g.moveTo(x(o.tS), top + 2); g.lineTo(x(o.tS), top + rowH - 2); g.stroke();
     }
-    g.fillStyle = fg; g.font = "12px ui-monospace, monospace";
+    g.fillStyle = isEarliest ? alert : fg; g.font = `${isEarliest ? "600 " : ""}12px "JetBrains Mono", ui-monospace, monospace`;
     g.fillText(name, 8, top + rowH / 2 + 4);
   });
   g.fillStyle = muted; g.font = "11px system-ui, sans-serif";

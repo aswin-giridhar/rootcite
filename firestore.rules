@@ -1,8 +1,8 @@
 rules_version = '2';
 
 // Rootcite stores confirmed findings only: summaries, verified claims and routing records.
-// Raw telemetry never reaches Firestore. These rules reject any document that carries
-// raw-sample fields, so a client bug cannot quietly upload log data.
+// Raw telemetry never reaches Firestore. These rules allow only a fixed set of fields
+// (no raw-sample fields), so a client bug cannot quietly upload log data.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -14,8 +14,11 @@ service cloud.firestore {
       allow read, delete: if isOwner();
 
       allow create, update: if isOwner()
-        && !request.resource.data.keys().hasAny(['t', 'v', 'samples', 'raw'])
-        && request.resource.data.keys().size() < 40;
+        && request.resource.data.keys().hasOnly(['summary', 'faultClass', 'rootChannel', 'claims', 'record', 'verdict', 'source', 'createdAt'])
+        && request.resource.data.claims is list
+        && request.resource.data.claims.size() <= 10
+        && request.resource.data.summary is string
+        && request.resource.data.summary.size() < 2000;
     }
 
     // Everything else is denied.
