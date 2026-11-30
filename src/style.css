@@ -166,3 +166,5 @@ dialog.egress::backdrop { background: rgba(18, 25, 31, 0.45); }
 .verdict { font-weight: 600; font-size: 12px; }
 .verdict.confirmed { color: var(--device); }
 .verdict.rejected { color: var(--bad); }
+
+.learn { font-size: 13px; padding: 6px 10px; border-left: 3px solid var(--cloud); background: var(--window); border-radius: 0 var(--radius-s) var(--radius-s) 0; margin: 6px 0; }

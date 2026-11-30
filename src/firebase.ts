@@ -52,6 +52,7 @@ remoteConfig.defaultConfig = {
   max_tool_rounds: 4,
   // Measured: nominal noise peaks at z≈4.2, real faults score 40–65; stable for 6–12 (tests/core.test.ts).
   onset_z_threshold: 8,
+  min_on_device_verified_rate: 0.5,
 };
 
 export interface RoutingConfig {
@@ -60,6 +61,7 @@ export interface RoutingConfig {
   cloudModel: string;
   maxToolRounds: number;
   onsetZThreshold: number;
+  minOnDeviceVerifiedRate: number;
 }
 
 export const DEFAULT_ROUTING: RoutingConfig = {
@@ -68,6 +70,7 @@ export const DEFAULT_ROUTING: RoutingConfig = {
   cloudModel: "gemini-3.5-flash-lite",
   maxToolRounds: 4,
   onsetZThreshold: 8,
+  minOnDeviceVerifiedRate: 0.5,
 };
 
 /** Anonymous sign-in so judges never hit a login wall; findings are scoped to this uid. */
@@ -90,5 +93,6 @@ export async function loadRoutingConfig(): Promise<RoutingConfig> {
     cloudModel: getValue(remoteConfig, "cloud_model").asString(),
     maxToolRounds: getValue(remoteConfig, "max_tool_rounds").asNumber(),
     onsetZThreshold: getValue(remoteConfig, "onset_z_threshold").asNumber(),
+    minOnDeviceVerifiedRate: getValue(remoteConfig, "min_on_device_verified_rate").asNumber(),
   };
 }

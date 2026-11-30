@@ -2,29 +2,46 @@
   "conditions": [],
   "parameters": {
     "cloud_egress_allowed": {
-      "defaultValue": { "value": "true" },
+      "defaultValue": {
+        "value": "true"
+      },
       "description": "Org kill switch: when false, nothing derived from a log may leave the device (on-device or deterministic only).",
       "valueType": "BOOLEAN"
     },
     "max_on_device_tokens": {
-      "defaultValue": { "value": "6000" },
+      "defaultValue": {
+        "value": "6000"
+      },
       "description": "Estimated prompt-token budget for a Gemini Nano request; larger requests are auto-reduced, then offered to the cloud with consent.",
       "valueType": "NUMBER"
     },
     "max_tool_rounds": {
-      "defaultValue": { "value": "4" },
+      "defaultValue": {
+        "value": "4"
+      },
       "description": "Maximum fetch_window tool-call rounds in a cloud investigation.",
       "valueType": "NUMBER"
     },
     "cloud_model": {
-      "defaultValue": { "value": "gemini-3.5-flash-lite" },
+      "defaultValue": {
+        "value": "gemini-3.5-flash-lite"
+      },
       "description": "Gemini model used for the in-cloud path.",
       "valueType": "STRING"
     },
     "onset_z_threshold": {
-      "defaultValue": { "value": "8" },
+      "defaultValue": {
+        "value": "8"
+      },
       "description": "Z-score threshold for deterministic onset detection against the pre-window baseline.",
       "valueType": "NUMBER"
+    },
+    "min_on_device_verified_rate": {
+      "defaultValue": {
+        "value": "0.5"
+      },
+      "valueType": "NUMBER",
+      "description": "If Gemini Nano's measured verified-claim rate on a device falls below this, recommend the cloud (with consent)."
     }
   }
 }

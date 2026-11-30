@@ -13,6 +13,7 @@ import { buildEgress, type EgressPreview } from "./ai/egress";
 import { orderChannels, triageWindow } from "./ai/evidence";
 import { prepareTriage, runInvestigation, runTriage, type RunOutcome, type WindowRequest } from "./ai/run";
 import { listFindings, saveFinding } from "./store/findings";
+import { needsRepair, onDeviceRate, recallExample, recordPerf, rememberConfirmed, repairFeedback, verifiedRate } from "./ai/learn";
 import { buildEvidencePack, type EvidenceFinding } from "./ui/report";
 import { drawTimeline } from "./ui/timeline";
 import { clear, fmtBytes, fmtNum, h } from "./ui/dom";
@@ -223,11 +224,12 @@ async function explain() {
   try {
     let input = { rec: r, onsets, window: w, maxChannels: 6, withImage: true };
     let prepared = await prepareTriage(input);
-    let d: RoutingDecision = chooseMode({ kind: "triage", estTokens: prepared.estTokens, nano, forceCloud }, cfg);
+    const nanoRate = onDeviceRate(3);
+    let d: RoutingDecision = chooseMode({ kind: "triage", estTokens: prepared.estTokens, nano, forceCloud, nanoRate }, cfg);
     if (d.action === "reduce") {
       input = { ...input, maxChannels: 4, withImage: false };
       prepared = await prepareTriage(input);
-      d = chooseMode({ kind: "triage", estTokens: prepared.estTokens, nano, forceCloud, reduced: true }, cfg);
+      d = chooseMode({ kind: "triage", estTokens: prepared.estTokens, nano, forceCloud, reduced: true, nanoRate }, cfg);
     }
     if (d.action === "needs_download") {
       card.update(d.reason);
@@ -250,9 +252,40 @@ async function explain() {
       prepared = { ...prepared, image: undefined };
       egressBytes = payloadBytes;
     }
-    card.update(d.mode === InferenceMode.ONLY_ON_DEVICE ? "Gemini Nano is reasoning on this device…" : "Cloud Gemini is reasoning…");
-    const out = await runTriage(input, prepared, d.mode!, cfg, d.reason, egressBytes);
-    card.done(out, "triage");
+    const notes: string[] = [];
+    const onDevice = d.mode === InferenceMode.ONLY_ON_DEVICE;
+    if (onDevice) {
+      // Experience library: a similar confirmed diagnosis becomes a worked example (local only).
+      const ex = recallExample(onsets);
+      if (ex) { prepared = { ...prepared, text: prepared.text + "\n\n" + ex.text }; notes.push(`Used a past confirmed diagnosis as an example (root cause ${ex.match.root}).`); }
+    }
+    card.update(onDevice ? "Gemini Nano is reasoning on this device…" : "Cloud Gemini is reasoning…");
+    let out = await runTriage(input, prepared, d.mode!, cfg, d.reason, egressBytes);
+    // Verify-and-repair: the verifier's rejections become feedback for one on-device retry.
+    if (onDevice && out.verification && needsRepair(out.verification)) {
+      const first = out.verification;
+      card.update(`Self-repair: the verifier rejected ${first.rejectedCount} of ${first.claims.length} claims. Gemini Nano is correcting them on this device…`);
+      const retry = await runTriage(input, { ...prepared, text: prepared.text + "\n\n" + repairFeedback(first, onsets) }, d.mode!, cfg, d.reason + "; self-repair attempt 2", 0);
+      if (retry.verification && verifiedRate(retry.verification) >= verifiedRate(first)) {
+        notes.push(`Self-repair: attempt 1 verified ${first.verifiedCount} of ${first.claims.length}; attempt 2 verified ${retry.verification.verifiedCount} of ${retry.verification.claims.length}.`);
+        out = retry;
+      } else notes.push(`Self-repair tried a second attempt; it did not beat attempt 1 (${first.verifiedCount} of ${first.claims.length} verified), so attempt 1 is shown.`);
+    }
+    if (out.verification && (out.record.inferenceSource === "on_device" || out.record.inferenceSource === "in_cloud")) recordPerf(out.record.inferenceSource, out.verification);
+    // Escalate when the small model still fails verification: with consent, never silently.
+    if (onDevice && out.verification && verifiedRate(out.verification) < 0.5 && cfg.cloudEgressAllowed) {
+      const bytes = new TextEncoder().encode(prepared.text).length;
+      const v1 = out.verification;
+      const ok = await askConsent("Escalate to cloud Gemini?", null,
+        `Gemini Nano verified ${v1.verifiedCount} of ${v1.claims.length} claims after self-repair. Escalating sends this window's summary table (${fmtBytes(bytes)}) to cloud Gemini. The raw log stays here.`);
+      if (ok) {
+        card.update("Escalated: cloud Gemini is reasoning…");
+        const esc = await runTriage(input, { ...prepared, image: undefined }, InferenceMode.ONLY_IN_CLOUD, cfg, "escalated after Gemini Nano failed verification", bytes);
+        if (esc.verification) { recordPerf("in_cloud", esc.verification); notes.push(`Escalated after Nano verified ${v1.verifiedCount} of ${v1.claims.length}; cloud verified ${esc.verification.verifiedCount} of ${esc.verification.claims.length}.`); }
+        out = esc;
+      } else notes.push("Escalation declined: nothing left this device.");
+    }
+    card.done(out, "triage", notes);
   } finally {
     explainBtn.disabled = false;
   }
@@ -302,11 +335,11 @@ function pendingCard(msg: string) {
   return {
     update: (m: string) => { text.textContent = m; },
     fail: (m: string) => { stop(); el.className = "card fail"; clear(el); el.append(h("p", {}, m)); },
-    done: (out: RunOutcome, kind: string) => { stop(); renderOutcome(el, out, kind); },
+    done: (out: RunOutcome, kind: string, notes: string[] = []) => { stop(); renderOutcome(el, out, kind, notes); },
   };
 }
 
-function renderOutcome(el: HTMLElement, out: RunOutcome, kind: string) {
+function renderOutcome(el: HTMLElement, out: RunOutcome, kind: string, notes: string[] = []) {
   clear(el);
   el.className = "card";
   const rr = out.record;
@@ -323,6 +356,7 @@ function renderOutcome(el: HTMLElement, out: RunOutcome, kind: string) {
     return;
   }
   const a = out.answer, v = out.verification;
+  for (const n of notes) el.append(h("p", { class: "learn" }, n));
   el.append(
     h("p", { class: "summary" }, a.summary),
     h("p", { class: "muted tiny" }, `Root cause: `, h("span", { class: "mono" }, a.root_cause_channel), `, ${a.fault_class.replace("_", " ")}`),
@@ -369,6 +403,7 @@ function renderOutcome(el: HTMLElement, out: RunOutcome, kind: string) {
       `This stores ${fmtBytes(bytes)} in your Firebase account: the summary, verified claim values, channel names and the routing record. No raw samples are stored.`);
     if (!ok) return;
     finding.verdict = vd;
+    if (vd === "confirmed") rememberConfirmed(onsets, a, v); // local experience library
     try {
       await saveFinding({ summary: a.summary, faultClass: a.fault_class, rootChannel: a.root_cause_channel, claims: v.claims, record: rr, verdict: vd, source: rec?.source ?? "" });
       actions.replaceChildren(h("span", { class: "muted tiny" }, `Saved as ${vd} to your findings (verified claims and routing only, no raw data).`));

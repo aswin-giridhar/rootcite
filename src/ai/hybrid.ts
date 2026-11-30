@@ -16,6 +16,8 @@ export interface RouteInput {
   forceCloud: boolean;
   /** true once the request has already been reduced to fit on-device (prevents reduce loops) */
   reduced?: boolean;
+  /** Measured history: Nano's verified-claim rate on this device (null until enough answers). */
+  nanoRate?: { rate: number; answers: number } | null;
 }
 
 export interface RoutingDecision {
@@ -46,6 +48,9 @@ export function chooseMode(i: RouteInput, cfg: RoutingConfig): RoutingDecision {
     return { action: "needs_download", mode: InferenceMode.ONLY_ON_DEVICE, reason: "Gemini Nano must finish downloading first; nothing is sent to the cloud meanwhile" };
 
   if (nanoReady) {
+    // Adaptive routing: if Nano's measured verified rate here is below the org's bar, recommend cloud.
+    if (i.nanoRate && i.nanoRate.rate < cfg.minOnDeviceVerifiedRate)
+      return cloud(`Gemini Nano has verified ${Math.round(i.nanoRate.rate * 100)}% of its claims over ${i.nanoRate.answers} answers here, below the ${Math.round(cfg.minOnDeviceVerifiedRate * 100)}% bar set in Remote Config`);
     if (i.estTokens <= cfg.maxOnDeviceTokens)
       return { action: "on_device", mode: InferenceMode.ONLY_ON_DEVICE, reason: `fits the on-device budget (~${i.estTokens} of ${cfg.maxOnDeviceTokens} tokens)` };
     if (!i.reduced) return { action: "reduce", reason: `~${i.estTokens} tokens exceeds the on-device budget; reducing channels and resolution` };
