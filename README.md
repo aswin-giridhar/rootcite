@@ -87,7 +87,7 @@ Rootcite uses [Firebase AI Logic](https://firebase.google.com/docs/ai-logic) hyb
 
 1. Open the link. You are signed in anonymously.
 2. Click **Load synthetic incident**. The ranked onsets and charts appear with no AI involved.
-3. Click **Explain this window** for the on-device explanation, or **Investigate deeper (cloud)** to see the egress preview.
+3. Click **Find root cause in highlighted window** for the on-device explanation, or **Investigate whole log in the cloud** to see the egress preview.
 
 **Enabling Gemini Nano in Chrome (for the on-device path):**
 

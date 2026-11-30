@@ -1,4 +1,6 @@
 // Small-multiples timeline of the whole log, with onset markers and the selected window.
+export const TL_LEFT = 150;
+export const TL_RIGHT = 8;
 import type { Recording } from "../core/types";
 import type { Onset } from "../core/onsets";
 import { buildEnvelope } from "../core/envelope";
@@ -25,7 +27,7 @@ export function drawTimeline(
   const line = css.getPropertyValue("--line").trim() || "#ddd";
   const accent = css.getPropertyValue("--accent").trim() || "#2f5fb3";
   const alert = css.getPropertyValue("--alert").trim() || "#c4372d";
-  const left = 150, right = 8, W = cssW - left - right;
+  const left = TL_LEFT, right = TL_RIGHT, W = cssW - left - right;
   const x = (t: number) => left + (t / rec.durationS) * W;
 
   if (window) {

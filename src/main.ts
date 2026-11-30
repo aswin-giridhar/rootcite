@@ -15,7 +15,7 @@ import { prepareTriage, runInvestigation, runTriage, type RunOutcome, type Windo
 import { listFindings, saveFinding } from "./store/findings";
 import { needsRepair, onDeviceRate, recallExample, recordPerf, rememberConfirmed, repairFeedback, verifiedRate } from "./ai/learn";
 import { buildEvidencePack, type EvidenceFinding } from "./ui/report";
-import { drawTimeline } from "./ui/timeline";
+import { drawTimeline, TL_LEFT, TL_RIGHT } from "./ui/timeline";
 import { clear, fmtBytes, fmtNum, h } from "./ui/dom";
 
 // Injected faults of the synthetic samples: lets the app show "correct", not just "verified".
@@ -44,7 +44,30 @@ const sourceLabel = h("p", { class: "muted" }, "No log loaded.");
 const onsetList = h("ol", { class: "onsets" });
 const canvas = h("canvas", { class: "timeline", "aria-label": "Telemetry timeline with anomaly onsets" });
 const replayBox = h("div", { class: "replay", "aria-label": "3D replay of the incident from telemetry" });
-const replayBtn = h("button", { class: "btn small", disabled: true }, "Replay incident in 3D");
+const playhead = h("div", { class: "playhead", hidden: true, "aria-hidden": "true" });
+const tlWrap = h("div", { class: "tlwrap" }, canvas, playhead);
+/** One clock for both views: the timeline playhead and the 3D replay always show the same t. */
+function showTime(t: number) {
+  if (!rec) return;
+  const W = canvas.clientWidth - TL_LEFT - TL_RIGHT;
+  playhead.style.left = `${TL_LEFT + (t / rec.durationS) * W}px`;
+  playhead.hidden = false;
+  replay?.setTime(t);
+  replayTime.textContent = `t = ${t.toFixed(1)} s`;
+}
+let playRaf = 0;
+function playWindow(from: number, to: number) {
+  cancelAnimationFrame(playRaf);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { showTime(to); return; }
+  const span = to - from, realS = Math.min(span, 12), t0 = performance.now();
+  const step = (now: number) => {
+    const k = Math.min(1, (now - t0) / 1000 / realS);
+    showTime(from + k * span);
+    if (k < 1) playRaf = requestAnimationFrame(step);
+  };
+  playRaf = requestAnimationFrame(step);
+}
+const replayBtn = h("button", { class: "btn small", disabled: true }, "Play highlighted window");
 const replayTime = h("span", { class: "muted tiny" }, "");
 let replay: { setTime(t: number): void; play(from: number, to: number): void; dispose(): void } | null = null;
 async function mountReplay(r: Recording) {
@@ -53,7 +76,7 @@ async function mountReplay(r: Recording) {
   try {
     const { mountRobotReplay } = await import("./ui/robot3d"); // lazy: keeps three.js out of the first load
     replay = mountRobotReplay(replayBox, r, { rootChannel: onsets[0]?.channel });
-    replay.setTime(win ? win[0] : 0);
+    showTime(win ? win[0] : 0);
     replayBtn.disabled = false;
   } catch (e) {
     replayBox.textContent = `3D replay unavailable: ${(e as Error).message}`;
@@ -61,18 +84,17 @@ async function mountReplay(r: Recording) {
 }
 replayBtn.addEventListener("click", () => {
   if (!replay || !win) return;
-  replayTime.textContent = `replaying ${win[0].toFixed(0)}–${win[1].toFixed(0)} s from the log`;
-  replay.play(win[0], win[1]);
+  playWindow(win[0], win[1]);
 });
-const explainBtn = h("button", { class: "btn primary", disabled: true }, "Explain this window");
-const investigateBtn = h("button", { class: "btn", disabled: true }, "Investigate deeper (cloud)…");
-const exportBtn = h("button", { class: "btn ghost", disabled: true }, "Export evidence pack");
+const explainBtn = h("button", { class: "btn primary", disabled: true }, "Find root cause in highlighted window");
+const investigateBtn = h("button", { class: "btn", disabled: true }, "Investigate whole log in the cloud…");
+const exportBtn = h("button", { class: "btn ghost", disabled: true }, "Download evidence pack (.md)");
 const winLabel = h("span", { class: "muted" }, "");
 const answerBox = h("div", { class: "answers", "aria-live": "polite" });
 const emptyState = h("div", { class: "empty" },
   h("img", { class: "empty-art", src: "/brand/hero.webp", alt: "A delivery robot stopped in a corridor beside an orange flight-recorder box", width: "1440", height: "800", loading: "lazy" }),
   h("p", { class: "empty-lead" }, "Ask why the robot stopped."),
-  h("p", {}, "Explain this window sends the highlighted seconds to Gemini Nano on this device. The model points at channels and times; Rootcite computes every value from the raw log and marks each claim verified or rejected."),
+  h("p", {}, "Rootcite sends the highlighted seconds of the timeline to Gemini Nano on this device. The model points at channels and times; Rootcite computes every value from the raw log and marks each claim verified or rejected."),
   h("p", { class: "muted tiny" }, "If on-device AI isn't available, you'll see exactly what would be sent to the cloud before anything leaves."));
 answerBox.append(emptyState);
 const pathStrip = h("div", { class: "pathstrip" });
@@ -119,9 +141,9 @@ app.append(
     ),
     h("section", { class: "panel center" },
       h("div", { class: "row" }, h("h2", {}, "Timeline"), winLabel),
-      canvas,
+      tlWrap,
       h("div", { class: "row actions" }, explainBtn, investigateBtn, exportBtn),
-      h("div", { class: "row replay-head" }, h("h2", {}, "Incident replay"), replayBtn, replayTime),
+      h("div", { class: "row replay-head" }, h("h2", {}, "3D replay"), replayBtn, replayTime),
       h("p", { class: "muted tiny" }, "Wheels spin at the logged RPM, the battery bar follows voltage, and the robot moves by its odometry. Orange marks the root-cause channel."),
       replayBox,
     ),
@@ -204,7 +226,7 @@ function focusOnset(o: Onset) {
   if (!rec) return;
   win = [Math.max(0, o.tS - 5), Math.min(rec.durationS, o.tS + 8)];
   redraw();
-  replay?.setTime(o.tS);
+  showTime(o.tS);
 }
 function redraw() {
   if (!rec) return;
