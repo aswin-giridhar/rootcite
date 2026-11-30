@@ -27,6 +27,23 @@ Rootcite does not make anyone compliant with anything. What it does is **minimis
 5. **The model never states a number.** Both paths return claims of the form `(channel, t0, t1, stat, direction, role)`. A verifier computes each statistic from the raw samples and marks the claim **VERIFIED** or **REJECTED**. Every value the user sees comes from the verifier.
 6. **Per-path verified-claim rate.** For on-device and for cloud, Rootcite counts claims made, verified and rejected, so the two paths can be compared on evidence rather than impressions. Measured so far (one laptop, RTX 3060 6 GB, Chrome 158, synthetic battery-brownout incident): an on-device run named the injected root cause (`battery/voltage`, power sag) with **7 of 7 claims verified** and **0 bytes** leaving the device. That is a single run, not a benchmark.
 
+**In the UI:**
+
+- **Ground-truth match line.** For the synthetic samples, the answer card says whether the model's root-cause channel and fault class match the injected cause, and shows that ground truth next to it.
+- **Remote Config policy chip.** The header shows the organisation policy currently in force: whether cloud is allowed (with consent) or disabled, and the on-device token budget.
+- **Saved findings list.** The most recent saved findings for this anonymous user are listed with their verdict, root-cause channel, fault class, where the answer ran, and how many claims were verified.
+
+## Self-improving loop (all evidence-driven)
+
+Every step below is driven by the deterministic verifier's output, not by the model's own opinion of its answer. See [`src/ai/learn.ts`](src/ai/learn.ts).
+
+- **Verify-and-repair.** When an on-device answer has rejected claims, skips the earliest onset, names a channel that isn't in the log, or puts numbers in its summary, the verifier's findings are turned into exact feedback (which claim, which window, why it was rejected) and Gemini Nano gets one retry on the device. The answer card shows attempt 1 and attempt 2 verified counts; the retry is kept only if it verifies at least as well. Nothing leaves the device.
+- **Consented escalation.** If Gemini Nano still verifies fewer than 50% of its claims after repair, and cloud egress is allowed, Rootcite offers to escalate to cloud Gemini. The consent dialog states the byte count of the summary table that would be sent; the raw log stays on the device. Declining keeps the on-device answer.
+- **Experience library.** When the engineer confirms a diagnosis, its onset signature (the first three onset channels and directions) and the confirmed root cause, fault class and verified causal chain are stored in this browser's `localStorage`. For a later incident with a similar onset pattern, the closest confirmed diagnosis is added to the on-device prompt as a worked example, with an instruction to use it only if this log's evidence supports it. The library is local only.
+- **Adaptive routing.** Rootcite records, per browser, how many on-device claims were verified. Once there are at least 3 on-device answers, if the historical on-device verified rate is below the Remote Config value `min_on_device_verified_rate` (default 0.5), `chooseMode()` recommends cloud up front, with the measured rate as the reason. That route still goes through the consent dialog.
+
+**Roadmap (not built):** a fleet-level prompt tournament, using Remote Config conditions to serve prompt variants and comparing them on aggregate verified-claim counts only.
+
 ## How hybrid inference is used
 
 Rootcite uses [Firebase AI Logic](https://firebase.google.com/docs/ai-logic) hybrid inference: one `getGenerativeModel()` API, with an on-device path (Gemini Nano in Chrome) and an in-cloud path (Gemini). The router `chooseMode()` picks the `InferenceMode` for each request:
@@ -37,6 +54,7 @@ Rootcite uses [Firebase AI Logic](https://firebase.google.com/docs/ai-logic) hyb
 | Single window too big for Nano | Auto-reduce (fewer channels, coarser buckets), then `ONLY_ON_DEVICE` if it now fits. If not, egress preview, then `ONLY_IN_CLOUD` after consent | Shrinking the request is tried before anything leaves the device, and the reduction is shown to the user. |
 | Nano unavailable (unsupported browser or hardware, model not downloaded) | Egress preview, then `ONLY_IN_CLOUD` after consent | The app still works without Nano, but the move to the cloud is the user's decision. |
 | Multi-window investigation | Egress preview, then `ONLY_IN_CLOUD` after consent. The cloud tool `fetch_window(channel, t0, t1, resolution)` is gated per call, and requests finer than the approved scope ask again | On-device Nano has no function calling and no multi-turn context, so this needs the cloud. Each extra window is a separate egress decision. |
+| Nano available, but its historical verified rate on this device (after at least 3 answers) is below `min_on_device_verified_rate` | Egress preview, then `ONLY_IN_CLOUD` after consent | Measured evidence that the on-device path is underperforming here; the recommendation is shown with its reason and is still the user's decision. |
 | Remote Config `cloud_egress_allowed = false` | `ONLY_ON_DEVICE`, or deterministic results only if Nano is unavailable | An organisation can switch off egress without a redeploy. |
 | Engineer declines the egress preview | No AI call | The deterministic onset ranking stays available. |
 
@@ -59,8 +77,8 @@ Rootcite uses [Firebase AI Logic](https://firebase.google.com/docs/ai-logic) hyb
 | **AI Logic** | Both inference paths: Gemini Nano on-device and Gemini in the cloud. Structured output on both (`responseConstraint` on-device, `responseSchema` in the cloud). Function calling (`fetch_window`) in the cloud. |
 | **App Check** | Required for AI Logic. reCAPTCHA Enterprise in production and a registered debug token on localhost. |
 | **Authentication** | Anonymous sign-in, so judges and new users can use the app with no setup. |
-| **Firestore** | Confirmed findings only: summary, verified claims and routing records under `users/{uid}/findings`. Owner-only security rules restrict findings to an allow-list of fields and reject raw-sample keys (`t`, `v`, `samples`, `raw`). See [`firestore.rules`](firestore.rules). |
-| **Remote Config** | Egress policy and thresholds, changeable without a redeploy: `cloud_egress_allowed`, `max_on_device_tokens`, `max_tool_rounds`, `cloud_model`, `onset_z_threshold`. See [`remoteconfig.template.json`](remoteconfig.template.json). |
+| **Firestore** | Findings the engineer chose to save: summary, verified claims and routing records under `users/{uid}/findings`. Each save needs explicit consent in a dialog that states the byte count being stored. Owner-only security rules accept only an allow-list of fields (`hasOnly`: `summary`, `faultClass`, `rootChannel`, `claims`, `record`, `verdict`, `source`, `createdAt`), so raw-sample fields cannot be written, and cap `claims` at 10. See [`firestore.rules`](firestore.rules). |
+| **Remote Config** | Egress policy and thresholds, changeable without a redeploy: `cloud_egress_allowed`, `max_on_device_tokens`, `max_tool_rounds`, `cloud_model` (default `gemini-3.5-flash-lite`), `onset_z_threshold`, `min_on_device_verified_rate` (default 0.5). See [`remoteconfig.template.json`](remoteconfig.template.json). |
 | **Hosting** | The public demo. |
 
 ## Try it
@@ -129,7 +147,9 @@ flowchart TD
     G --> J[Verifier<br/>computes every cited value from raw data]
     I --> J
     J --> K[Answer card<br/>verified values, inferenceSource, routing record]
-    K -->|confirm / reject| L[(Firestore findings<br/>no raw data)]
+    K -->|confirm / reject,<br/>save with consent| L[(Firestore findings<br/>no raw data)]
+    K -->|confirmed| M[(Experience library<br/>localStorage, this browser)]
+    M -. similar onset pattern .-> G
 ```
 
 ## Limitations

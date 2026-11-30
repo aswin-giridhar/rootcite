@@ -2,7 +2,7 @@
 // routing record built from what the SDK REPORTS (response.inferenceSource), never from what we asked.
 import { InferenceMode, Schema, type FunctionCall, type GenerateContentResult, type Part } from "firebase/ai";
 import type { RoutingConfig } from "../firebase";
-import type { Recording } from "../core/types";
+import { FAULT_CLASSES, type Recording } from "../core/types";
 import type { Onset } from "../core/onsets";
 import { buildEnvelope } from "../core/envelope";
 import { parseModelAnswer, type ModelAnswer } from "../core/claims";
@@ -122,7 +122,11 @@ export async function runInvestigation(
   const t0 = performance.now();
   try {
     const chat = model.startChat();
-    let r = await chat.sendMessage(`Approved data (JSON):\n${approved.json}\n\nInvestigate the incident and answer with the JSON schema: {summary, root_cause_channel, fault_class, claims:[{channel,t0,t1,stat,direction,role}]}.`);
+    const channels = approved.payload.envelopes.map((e) => e.channel).join(", ");
+    let r = await chat.sendMessage(
+      `Approved data (JSON):\n${approved.json}\n\nInvestigate the incident. First call fetch_window once for the earliest-onset channel around its onset at resolution 0.1 to confirm the fine-grained shape (the engineer may deny it). ` +
+      `Then answer with JSON only: {summary, root_cause_channel, fault_class, claims:[{channel,t0,t1,stat,direction,role}]}. ` +
+      `Allowed values: fault_class one of ${FAULT_CLASSES.join("|")}; stat one of min|max|mean|delta|onset; direction one of rise|drop|spike|flatline; role one of root_cause|propagation|effect; channel one of ${channels}.`);
     record.inferenceSource = sourceOf(r);
     while (record.toolRounds < cfg.maxToolRounds) {
       const calls: FunctionCall[] = r.response.functionCalls() ?? [];
@@ -151,6 +155,12 @@ export async function runInvestigation(
     let text = r.response.text();
     if (!text.trim() || (r.response.functionCalls()?.length ?? 0) > 0) {
       r = await chat.sendMessage("Stop requesting data. Answer now with the JSON only.");
+      text = r.response.text();
+    }
+    // Self-repair for format: tools disable schema enforcement, so validate and allow one correction.
+    const first = parseModelAnswer(text);
+    if (!first.ok) {
+      r = await chat.sendMessage(`Your answer was rejected by the validator: ${first.reason}. Reply again with JSON only, using exactly the allowed values listed earlier.`);
       text = r.response.text();
     }
     record.latencyMs = Math.round(performance.now() - t0);
