@@ -86,9 +86,9 @@ replayBtn.addEventListener("click", () => {
   if (!replay || !win) return;
   playWindow(win[0], win[1]);
 });
-const explainBtn = h("button", { class: "btn primary", disabled: true }, "Find root cause in highlighted window");
-const investigateBtn = h("button", { class: "btn", disabled: true }, "Investigate whole log in the cloud…");
-const exportBtn = h("button", { class: "btn ghost", disabled: true }, "Download evidence pack (.md)");
+const explainBtn = h("button", { class: "btn primary", disabled: true, title: "Explain the highlighted window: on this device with Gemini Nano when available" }, "Find root cause");
+const investigateBtn = h("button", { class: "btn", disabled: true, title: "Asks for your approval before sending summaries of the whole log to cloud Gemini" }, "Investigate full log (cloud)…");
+const exportBtn = h("button", { class: "btn ghost", disabled: true, title: "Markdown file with verified claims and routing records" }, "Download evidence pack");
 const winLabel = h("span", { class: "muted" }, "");
 const answerBox = h("div", { class: "answers", "aria-live": "polite" });
 const emptyState = h("div", { class: "empty" },
