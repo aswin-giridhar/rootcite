@@ -2,7 +2,7 @@
 // Config comes from .env.local (never committed). See .env.example.
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
-import { getAuth } from "firebase/auth";
+import { getAuth, signInAnonymously, type User } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import { getRemoteConfig, fetchAndActivate, getValue } from "firebase/remote-config";
 import { getAI, GoogleAIBackend } from "firebase/ai";
@@ -49,12 +49,32 @@ remoteConfig.defaultConfig = {
   // Per-deployment kill switch: when false, nothing may leave the device.
   cloud_egress_allowed: true,
   cloud_model: "gemini-3.8-flash",
+  max_tool_rounds: 4,
+  // Measured: nominal noise peaks at z≈4.2, real faults score 40–65; stable for 6–12 (tests/core.test.ts).
+  onset_z_threshold: 8,
 };
 
 export interface RoutingConfig {
   maxOnDeviceTokens: number;
   cloudEgressAllowed: boolean;
   cloudModel: string;
+  maxToolRounds: number;
+  onsetZThreshold: number;
+}
+
+export const DEFAULT_ROUTING: RoutingConfig = {
+  maxOnDeviceTokens: 6000,
+  cloudEgressAllowed: true,
+  cloudModel: "gemini-3.8-flash",
+  maxToolRounds: 4,
+  onsetZThreshold: 8,
+};
+
+/** Anonymous sign-in so judges never hit a login wall; findings are scoped to this uid. */
+export async function ensureUser(): Promise<User> {
+  if (auth.currentUser) return auth.currentUser;
+  const cred = await signInAnonymously(auth);
+  return cred.user;
 }
 
 export async function loadRoutingConfig(): Promise<RoutingConfig> {
@@ -68,5 +88,7 @@ export async function loadRoutingConfig(): Promise<RoutingConfig> {
     maxOnDeviceTokens: getValue(remoteConfig, "max_on_device_tokens").asNumber(),
     cloudEgressAllowed: getValue(remoteConfig, "cloud_egress_allowed").asBoolean(),
     cloudModel: getValue(remoteConfig, "cloud_model").asString(),
+    maxToolRounds: getValue(remoteConfig, "max_tool_rounds").asNumber(),
+    onsetZThreshold: getValue(remoteConfig, "onset_z_threshold").asNumber(),
   };
 }
