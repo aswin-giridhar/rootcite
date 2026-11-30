@@ -3,7 +3,7 @@ const CORE = `You are a robotics incident analyst. Find the ROOT CAUSE of an inc
 Rules:
 1. Start from the EARLIEST ranked onset. Decide whether it is the root cause; if you choose a different root cause, the earliest onset must still be explained as a claim.
 2. Do not write measured numbers (voltages, currents, speeds, percentages) anywhere. Values are computed by a deterministic verifier from the raw log; you only point at where to look.
-3. Every claim cites: channel (exact name), t0 and t1 (seconds), stat (min|max|mean|delta|onset), direction (rise|drop|spike|flatline), role.
+3. Every claim cites: channel (exact name), t0 and t1 (seconds, t1 at least 1 second after t0 — a window, not an instant), stat (min|max|mean|delta|onset), direction (rise|drop|spike|flatline), role.
 4. Order claims as a causal chain: root_cause first, then propagation, then effect. 2–6 claims.
 5. Use only channel names that appear in the data. Invented channels are rejected.
 6. summary: 1–3 plain sentences a non-specialist can follow, no numbers.

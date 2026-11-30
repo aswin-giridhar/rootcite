@@ -8,7 +8,7 @@ import { buildEnvelope } from "../core/envelope";
 import { parseModelAnswer, type ModelAnswer } from "../core/claims";
 import { verifyAnswer, type Verification } from "../core/verifier";
 import { makeModel, estimateTokens, IMAGE_TOKEN_ALLOWANCE } from "./hybrid";
-import { answerSchema } from "./schema";
+import { answerSchemaFor } from "./schema";
 import { TRIAGE_SYSTEM, INVESTIGATE_SYSTEM } from "./prompts";
 import { buildStatsTable, blobToBase64, orderChannels, renderSmallMultiples } from "./evidence";
 import type { EgressPayload } from "./egress";
@@ -70,7 +70,7 @@ export async function runTriage(
   reason: string,
   egressBytes: number,
 ): Promise<RunOutcome> {
-  const model = makeModel({ mode, cloudModel: cfg.cloudModel, systemPrompt: TRIAGE_SYSTEM, schema: answerSchema });
+  const model = makeModel({ mode, cloudModel: cfg.cloudModel, systemPrompt: TRIAGE_SYSTEM, schema: answerSchemaFor(orderChannels(i.rec, i.onsets, i.maxChannels)) });
   const parts: Part[] = [{ type: "text", text: prepared.text } as Part];
   if (prepared.image) parts.push({ type: "inlineData", inlineData: { mimeType: "image/png", data: prepared.image } } as Part);
   const record: RoutingRecord = { requestedMode: mode, inferenceSource: "none", reason, estTokens: prepared.estTokens, egressBytes, latencyMs: 0, toolRounds: 0, toolCallsDenied: 0 };

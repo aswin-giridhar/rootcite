@@ -10,6 +10,8 @@ export type VerifiedClaim = Claim & {
   baseline?: number;
   unit?: string;
   reason?: string;
+  /** How the verifier interpreted the citation, when it had to (e.g. a point citation). */
+  note?: string;
 };
 
 export interface Verification {
@@ -54,9 +56,15 @@ function reject(c: Claim, reason: string): VerifiedClaim {
 export function verifyClaim(c: Claim, rec: Recording): VerifiedClaim {
   const ch = rec.channels.find((x) => x.name === c.channel); // exact match only, never fuzzy
   if (!ch) return reject(c, "unknown channel");
-  if (!(Number.isFinite(c.t0) && Number.isFinite(c.t1) && c.t0 >= 0 && c.t0 < c.t1 && c.t1 <= rec.durationS)) {
-    return reject(c, "window out of range");
+  if (!(Number.isFinite(c.t0) && Number.isFinite(c.t1))) return reject(c, "window is not a number");
+  if (c.t1 < c.t0) return reject(c, "window ends before it starts");
+  let note: string | undefined;
+  if (c.t1 === c.t0) {
+    // A point citation ("at 42 s") is read as the 1-second window starting there — stated, not hidden.
+    c = { ...c, t1: Math.min(rec.durationS, c.t0 + 1) };
+    note = "point citation read as a 1 s window";
   }
+  if (!(c.t0 >= 0 && c.t0 < c.t1 && c.t1 <= rec.durationS)) return reject(c, "window out of range");
   const win = slice(ch, c.t0, c.t1, true);
   if (win.v.length < 2) return reject(c, "window has too few samples");
   const base = slice(ch, Math.max(0, c.t0 - BASELINE_S), c.t0, false);
@@ -71,13 +79,13 @@ export function verifyClaim(c: Claim, rec: Recording): VerifiedClaim {
   let observed: boolean;
   switch (c.direction) {
     case "drop":
-      observed = wMin < mu - 3 * sigma;
+      observed = wMin < mu - 5 * sigma;
       break;
     case "rise":
-      observed = wMax > mu + 3 * sigma;
+      observed = wMax > mu + 5 * sigma;
       break;
     case "spike":
-      observed = wMax > mu + 5 * sigma || wMin < mu - 5 * sigma;
+      observed = wMax > mu + 7 * sigma || wMin < mu - 7 * sigma;
       break;
     case "flatline":
       observed = std(win.v, wMean) < 0.05 * sigma;
@@ -101,14 +109,14 @@ export function verifyClaim(c: Claim, rec: Recording): VerifiedClaim {
       value = wMean - mu;
       break;
     case "onset": {
-      const k = win.v.findIndex((x) => Math.abs(x - mu) > 3 * sigma);
+      const k = win.v.findIndex((x) => Math.abs(x - mu) > 5 * sigma);
       if (k < 0) return reject(c, "no onset in window");
       value = win.t[k];
       unit = "s";
       break;
     }
   }
-  return { ...c, status: "VERIFIED", value, baseline: mu, unit };
+  return { ...c, status: "VERIFIED", value, baseline: mu, unit, ...(note ? { note } : {}) };
 }
 
 // A bare "%" has no word boundary after it, so it is matched outside the \b group.

@@ -141,3 +141,23 @@ describe("parseModelAnswer", () => {
     expect(t.ok).toBe(false);
   });
 });
+
+describe("point citations and noise (measured fixes)", () => {
+  it("reads t0 === t1 as a 1 s window, says so, and still verifies a real drop", async () => {
+    const { generateIncident } = await import("../src/data/synthetic");
+    const { verifyClaim } = await import("../src/core/verifier");
+    const rec = generateIncident("battery_brownout", 1).recording;
+    const v = verifyClaim({ channel: "battery/voltage", t0: 42, t1: 42, stat: "min", direction: "drop", role: "root_cause" }, rec);
+    expect(v.status).toBe("VERIFIED");
+    expect(v.t1).toBe(43);
+    expect(v.note).toMatch(/point citation/);
+  });
+  it("rejects a 'drop' on quiet data for seeds 1-5 (5σ threshold separates noise)", async () => {
+    const { generateIncident } = await import("../src/data/synthetic");
+    const { verifyClaim } = await import("../src/core/verifier");
+    for (let s = 1; s <= 5; s++) {
+      const rec = generateIncident("battery_brownout", s).recording;
+      expect(verifyClaim({ channel: "battery/voltage", t0: 10, t1: 12, stat: "min", direction: "drop", role: "root_cause" }, rec).status).toBe("REJECTED");
+    }
+  });
+});

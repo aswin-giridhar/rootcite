@@ -187,11 +187,11 @@ async function explain() {
   explainBtn.disabled = true;
   const card = pendingCard("Explaining this window…");
   try {
-    let input = { rec: r, onsets, window: w, maxChannels: 8, withImage: true };
+    let input = { rec: r, onsets, window: w, maxChannels: 6, withImage: true };
     let prepared = await prepareTriage(input);
     let d: RoutingDecision = chooseMode({ kind: "triage", estTokens: prepared.estTokens, nano, forceCloud }, cfg);
     if (d.action === "reduce") {
-      input = { ...input, maxChannels: 5, withImage: false };
+      input = { ...input, maxChannels: 4, withImage: false };
       prepared = await prepareTriage(input);
       d = chooseMode({ kind: "triage", estTokens: prepared.estTokens, nano, forceCloud, reduced: true }, cfg);
     }
@@ -234,8 +234,13 @@ async function investigate() {
   investigateBtn.disabled = true;
   const card = pendingCard("Cloud investigation running…");
   try {
+    const approvedChannels = new Set(preview.payload.envelopes.map((e) => e.channel));
     const gate = async (q: WindowRequest) => {
-      if (q.resolution >= 1) return true; // within the approved resolution
+      if (!cfg.cloudEgressAllowed) return false;
+      const valid = typeof q.channel === "string" && [q.t0, q.t1, q.resolution].every(Number.isFinite) && q.t0 < q.t1 && q.t0 >= 0 && q.t1 <= r.durationS;
+      if (!valid) return false;
+      // Auto-approve only what the engineer already approved: same channels, no finer than 1 s.
+      if (approvedChannels.has(q.channel) && q.resolution >= 1) return true;
       return askConsent("Finer data requested", null,
         `Cloud Gemini asks for ${q.channel} from ${q.t0}s to ${q.t1}s at ${q.resolution}s buckets (min/max/mean only).`);
     };
@@ -292,6 +297,7 @@ function renderOutcome(el: HTMLElement, out: RunOutcome, kind: string) {
         c.status === "VERIFIED"
           ? h("span", { class: "val" }, `: ${fmtNum(c.value, c.unit)} (baseline ${fmtNum(c.baseline, c.unit)})`)
           : h("span", { class: "why" }, ` — ${c.reason}`),
+        c.note ? h("span", { class: "muted tiny" }, ` (${c.note})`) : null,
         h("span", { class: "role" }, c.role.replace("_", " "))));
   el.append(h("p", { class: "muted tiny" }, `${v.verifiedCount} of ${v.claims.length} claims verified against the raw log. Values are computed by the verifier, not the model.`), list, routingDetails(out));
   if (src === "on_device" || src === "in_cloud") {
