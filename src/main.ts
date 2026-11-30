@@ -144,7 +144,7 @@ app.append(
       tlWrap,
       h("div", { class: "row actions" }, explainBtn, investigateBtn, exportBtn),
       h("div", { class: "row replay-head" }, h("h2", {}, "3D replay"), replayBtn, replayTime),
-      h("p", { class: "muted tiny" }, "Wheels spin at the logged RPM, the battery bar follows voltage, and the robot moves by its odometry. Orange marks the root-cause channel."),
+      h("p", { class: "muted tiny" }, "Wheels spin at the logged RPM, the battery bar follows voltage, and the robot moves by its odometry. Orange glow marks the earliest-onset channel; amber marks a reading outside its normal range."),
       replayBox,
     ),
     h("section", { class: "panel" }, h("h2", {}, "Findings"), answerBox,
@@ -177,7 +177,14 @@ async function downloadNano(): Promise<boolean> {
     bannerBtn.disabled = false;
   }
 }
-forceToggle.addEventListener("change", () => (forceCloud = forceToggle.checked));
+forceToggle.addEventListener("change", () => {
+  forceCloud = forceToggle.checked;
+  const banner = document.getElementById("banner")!;
+  if (forceCloud) {
+    bannerText.textContent = "On-device AI is off for this demo. Explanations will ask before using the cloud.";
+    banner.dataset.state = "unavailable";
+  } else void refreshNano();
+});
 
 // ---------- loading ----------
 async function loadBytes(bytes: Uint8Array, source: string) {
@@ -202,6 +209,11 @@ fileInput.addEventListener("change", async () => {
 
 function setRecording(r: Recording, skipped: string[]) {
   rec = r;
+  findings.length = 0;
+  clear(answerBox);
+  answerBox.append(emptyState);
+  exportBtn.disabled = true;
+  replayTime.textContent = "";
   onsets = rankOnsets(r, { zThreshold: cfg.onsetZThreshold, baselineS: 10 });
   win = triageWindow(r, onsets);
   const synthetic = r.source.startsWith("sample:");
@@ -259,6 +271,7 @@ function askConsent(title: string, preview: EgressPreview | null, detail: string
     );
     dialog.addEventListener("cancel", () => resolve(false), { once: true });
     dialog.showModal();
+    (dialog.querySelector(".row.actions .btn:not(.primary)") as HTMLButtonElement | null)?.focus();
   });
 }
 
@@ -284,7 +297,7 @@ async function explain() {
       if (!(await downloadNano())) return card.fail("Gemini Nano is not ready. Nothing was sent to the cloud.");
       d = chooseMode({ kind: "triage", estTokens: prepared.estTokens, nano, forceCloud }, cfg);
     }
-    if (d.action === "blocked") return card.fail(d.reason + ". The deterministic onsets above still apply.");
+    if (d.action === "blocked") return card.fail(d.reason + ". The onset ranking on the left still applies.");
     let egressBytes = 0;
     if (d.action === "needs_consent") {
       // The cloud gets exactly the stats table (derived), never raw samples or the chart image.
@@ -296,7 +309,7 @@ async function explain() {
         ...preview, json: prepared.text, bytes: payloadBytes, sampleCountSent: sentChannels.length * 4,
       },
         `${d.reason}. To get an AI explanation, Rootcite would send this window's summary table to cloud Gemini.`);
-      if (!ok) return card.fail("Declined. Nothing left this device; the onset ranking above is still valid.");
+      if (!ok) return card.fail("Declined. Nothing left this device; the onset ranking on the left still applies.");
       prepared = { ...prepared, image: undefined };
       egressBytes = payloadBytes;
     }

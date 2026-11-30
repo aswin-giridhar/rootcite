@@ -34,7 +34,10 @@ export function triageWindow(rec: Recording, onsets: Onset[]): [number, number] 
   return [Math.max(0, t - 5), Math.min(rec.durationS, t + 8)];
 }
 
-export function buildStatsTable(rec: Recording, onsets: Onset[], window: [number, number], maxChannels: number): string {
+export function buildStatsTable(rec: Recording, allOnsets: Onset[], window: [number, number], maxChannels: number): string {
+  // Only mention channels that are actually in this table, so a "withheld" channel never appears.
+  const sent = new Set(orderChannels(rec, allOnsets, maxChannels));
+  const onsets = allOnsets.filter((o) => sent.has(o.channel));
   const onsetAt = new Map(onsets.map((o) => [o.channel, o]));
   const lines = [
     `Window: ${window[0]}s to ${window[1]}s (log length ${rec.durationS}s).`,

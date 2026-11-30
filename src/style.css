@@ -175,3 +175,6 @@ dialog.egress::backdrop { background: rgba(18, 25, 31, 0.45); }
 
 .tlwrap { position: relative; }
 .playhead { position: absolute; top: 6px; bottom: 34px; width: 2px; margin-left: -1px; background: var(--fg); opacity: .75; pointer-events: none; }
+
+.linkish:focus-visible { outline: 2px solid var(--cloud); outline-offset: 2px; border-radius: 2px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .badge.on_device, :root:not([data-theme="light"]) .badge.in_cloud { color: #0b1217; } }

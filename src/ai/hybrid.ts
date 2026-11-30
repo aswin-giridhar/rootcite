@@ -79,7 +79,8 @@ export function makeModel(o: ModelOptions): GenerativeModel {
     },
     onDeviceParams: {
       createOptions: {
-        expectedInputs: [{ type: "text" }, { type: "image" }],
+        expectedInputs: [{ type: "text", languages: ["en"] }, { type: "image" }],
+        expectedOutputs: [{ type: "text", languages: ["en"] }],
         initialPrompts: [{ role: "system", content: [{ type: "text", value: o.systemPrompt }] }],
       },
       promptOptions: o.schema ? { responseConstraint: o.schema as unknown as object } : undefined,
