@@ -43,6 +43,27 @@ const policyChip = h("span", { class: "policy muted tiny", title: "Set centrally
 const sourceLabel = h("p", { class: "muted" }, "No log loaded.");
 const onsetList = h("ol", { class: "onsets" });
 const canvas = h("canvas", { class: "timeline", "aria-label": "Telemetry timeline with anomaly onsets" });
+const replayBox = h("div", { class: "replay", "aria-label": "3D replay of the incident from telemetry" });
+const replayBtn = h("button", { class: "btn small", disabled: true }, "Replay incident in 3D");
+const replayTime = h("span", { class: "muted tiny" }, "");
+let replay: { setTime(t: number): void; play(from: number, to: number): void; dispose(): void } | null = null;
+async function mountReplay(r: Recording) {
+  replay?.dispose();
+  replay = null;
+  try {
+    const { mountRobotReplay } = await import("./ui/robot3d"); // lazy: keeps three.js out of the first load
+    replay = mountRobotReplay(replayBox, r, { rootChannel: onsets[0]?.channel });
+    replay.setTime(win ? win[0] : 0);
+    replayBtn.disabled = false;
+  } catch (e) {
+    replayBox.textContent = `3D replay unavailable: ${(e as Error).message}`;
+  }
+}
+replayBtn.addEventListener("click", () => {
+  if (!replay || !win) return;
+  replayTime.textContent = `replaying ${win[0].toFixed(0)}–${win[1].toFixed(0)} s from the log`;
+  replay.play(win[0], win[1]);
+});
 const explainBtn = h("button", { class: "btn primary", disabled: true }, "Explain this window");
 const investigateBtn = h("button", { class: "btn", disabled: true }, "Investigate deeper (cloud)…");
 const exportBtn = h("button", { class: "btn ghost", disabled: true }, "Export evidence pack");
@@ -100,6 +121,9 @@ app.append(
       h("div", { class: "row" }, h("h2", {}, "Timeline"), winLabel),
       canvas,
       h("div", { class: "row actions" }, explainBtn, investigateBtn, exportBtn),
+      h("div", { class: "row replay-head" }, h("h2", {}, "Incident replay"), replayBtn, replayTime),
+      h("p", { class: "muted tiny" }, "Wheels spin at the logged RPM, the battery bar follows voltage, and the robot moves by its odometry. Orange marks the root-cause channel."),
+      replayBox,
     ),
     h("section", { class: "panel" }, h("h2", {}, "Findings"), answerBox,
       h("h2", { class: "saved-h" }, "Saved findings"),
@@ -174,11 +198,13 @@ function setRecording(r: Recording, skipped: string[]) {
   );
   explainBtn.disabled = investigateBtn.disabled = false;
   redraw();
+  void mountReplay(r);
 }
 function focusOnset(o: Onset) {
   if (!rec) return;
   win = [Math.max(0, o.tS - 5), Math.min(rec.durationS, o.tS + 8)];
   redraw();
+  replay?.setTime(o.tS);
 }
 function redraw() {
   if (!rec) return;
