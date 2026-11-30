@@ -1,0 +1,21 @@
+:root {
+  --bg: #f7f7f5; --fg: #1b1b1a; --muted: #6b6b66; --line: #dcdcd6;
+  --device: #1f7a4d; --cloud: #2f5fb3; --err: #b3261e;
+  font-family: system-ui, sans-serif; color: var(--fg); background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151514; --fg: #ececea; --muted: #9a9a94; --line: #33332f; --device: #4cc38a; --cloud: #7aa2f7; --err: #f2b8b5; }
+}
+body { margin: 0; }
+.probe { max-width: 720px; margin: 0 auto; padding: 24px 16px; }
+section { margin: 20px 0; display: grid; gap: 8px; }
+textarea, pre { width: 100%; box-sizing: border-box; font: 14px/1.5 ui-monospace, monospace; padding: 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; white-space: pre-wrap; }
+button { justify-self: start; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--fg); color: var(--bg); cursor: pointer; }
+.muted { color: var(--muted); font-size: 14px; }
+.error { color: var(--err); }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; color: #fff; font-size: 13px; font-weight: 600; }
+.badge.on_device { background: var(--device); }
+.badge.in_cloud { background: var(--cloud); }
+.badge.unknown { background: var(--muted); }

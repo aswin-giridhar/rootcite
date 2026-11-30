@@ -1,0 +1,21 @@
+{
+  "name": "rootcite",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vite": "^7.3.1",
+    "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "@mcap/core": "^2.4.0",
+    "firebase": "^13.4.0"
+  }
+}
